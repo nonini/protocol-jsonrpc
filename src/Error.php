@@ -1,29 +1,31 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
 
 use JsonSerializable;
+use stdClass;
 use Throwable;
 use TypeError;
 
 class Error implements JsonSerializable
 {
-    const PARSE_ERROR = -32700;
+    public const PARSE_ERROR = -32700;
 
-    const INVALID_REQUEST = -32600;
+    public const INVALID_REQUEST = -32600;
 
-    const METHOD_NOT_FOUND = -32601;
+    public const METHOD_NOT_FOUND = -32601;
 
-    const INVALID_PARAMS = 32602;
+    public const INVALID_PARAMS = 32602;
 
-    const INTERNAL_ERROR = 32603;
+    public const INTERNAL_ERROR = 32603;
 
     // Reserved for implementation-defined server-errors:
-    const MIN_CUSTOM_ERROR = -32000;
+    public const MIN_CUSTOM_ERROR = -32000;
 
-    const MAX_CUSTOM_ERROR = -32099;
+    public const MAX_CUSTOM_ERROR = -32099;
 
-    protected static $wellKnownErrorCodes = [
+    /** @var int[] */
+    protected static array $wellKnownErrorCodes = [
         self::PARSE_ERROR,
         self::INVALID_REQUEST,
         self::METHOD_NOT_FOUND,
@@ -31,7 +33,8 @@ class Error implements JsonSerializable
         self::INTERNAL_ERROR,
     ];
 
-    protected static $errorMessages = [
+    /** @var array<int, string> */
+    protected static array $errorMessages = [
         self::PARSE_ERROR => 'Invalid JSON was received by the server.',
         self::INVALID_REQUEST => 'The JSON sent is not a valid Request object',
         self::METHOD_NOT_FOUND => 'The method does not exist / is not available',
@@ -39,24 +42,17 @@ class Error implements JsonSerializable
         self::INTERNAL_ERROR => 'Internal JSON-RPC error',
     ];
 
-    protected static $defaultCustomMessage = 'Server error. Reserved for implementation-defined server-errors.';
+    protected static string $defaultCustomMessage = 'Server error. Reserved for implementation-defined server-errors.';
 
-    /** @var int */
-    protected $code;
-
-    /** @var string */
-    protected $message;
-
+    protected int $code;
+    protected string $message;
     /** @var mixed|null */
     protected $data;
 
     /**
-     * Error constructor.
-     * @param int $code
-     * @param string $message
-     * @param mixed $data
+     * @param mixed|null $data
      */
-    public function __construct($code, $message = null, $data = null)
+    public function __construct(int $code, ?string $message = null, $data = null)
     {
         if ($message === null) {
             if ($this->isCustomErrorCode($code)) {
@@ -72,10 +68,11 @@ class Error implements JsonSerializable
         $this->data    = $data;
     }
 
-    public static function forException(Throwable $exception)
+    public static function forException(Throwable $exception): Error
     {
         $code = $exception->getCode();
-        if (! static::isCustomErrorCode($code)
+        if (
+            ! static::isCustomErrorCode($code)
             && ! static::isWellKnownErrorCode($code)
         ) {
             $code = self::INTERNAL_ERROR;
@@ -97,7 +94,7 @@ class Error implements JsonSerializable
         ), $data);
     }
 
-    public static function forTypeError(TypeError $error)
+    public static function forTypeError(TypeError $error): Error
     {
         $code = self::INVALID_PARAMS;
 
@@ -109,37 +106,23 @@ class Error implements JsonSerializable
         ));
     }
 
-    /**
-     * @return int
-     */
-    public function getCode()
+    public function getCode(): int
     {
         return $this->code;
     }
 
-    /**
-     * @param int $code
-     * @return $this
-     */
-    public function setCode($code)
+    public function setCode(int $code): self
     {
         $this->code = $code;
         return $this;
     }
 
-    /**
-     * @return string
-     */
-    public function getMessage()
+    public function getMessage(): string
     {
         return $this->message;
     }
 
-    /**
-     * @param string $message
-     * @return $this
-     */
-    public function setMessage($message)
+    public function setMessage(string $message): self
     {
         $this->message = $message;
         return $this;
@@ -155,16 +138,14 @@ class Error implements JsonSerializable
 
     /**
      * @param mixed|null $data
-     * @return $this
      */
-    public function setData($data)
+    public function setData($data): self
     {
         $this->data = $data;
         return $this;
     }
 
-    #[\ReturnTypeWillChange]
-    public function jsonSerialize()
+    public function jsonSerialize(): stdClass
     {
         $result = [
             'code'    => $this->code,
@@ -178,22 +159,14 @@ class Error implements JsonSerializable
         return (object) $result;
     }
 
-    public static function isWellKnownErrorCode($code)
+    public static function isWellKnownErrorCode(int $code): bool
     {
         return isset(self::$errorMessages[$code]);
     }
 
-    public static function isCustomErrorCode($code)
+    public static function isCustomErrorCode(int $code): bool
     {
-        return $code >= self::MIN_CUSTOM_ERROR && $code <= self::MAX_CUSTOM_ERROR;
-    }
-
-    /**
-     * @deprecated please use jsonSerialize()
-     * @return mixed
-     */
-    public function toPlainObject()
-    {
-        return $this->jsonSerialize();
+        // Hint: they are negative
+        return ($code <= self::MIN_CUSTOM_ERROR) && ($code >= self::MAX_CUSTOM_ERROR);
     }
 }

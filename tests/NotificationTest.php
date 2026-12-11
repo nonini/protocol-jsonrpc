@@ -1,13 +1,12 @@
 <?php
 
-namespace gipfl\Tests\Prototol\JsonRpc;
+namespace nonini\Tests\Protocol\JsonRpc;
 
-use gipfl\Protocol\JsonRpc\Notification;
-use gipfl\Protocol\JsonRpc\TestCase;
+use nonini\Protocol\JsonRpc\Notification;
 
 class NotificationTest extends TestCase
 {
-    protected $examples = [
+    protected array $examples = [
         '{"jsonrpc":"2.0","method":"update","params":[1,2,3,4,5]}',
     ];
 

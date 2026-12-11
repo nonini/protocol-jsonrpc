@@ -1,39 +1,47 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
+
+use stdClass;
+
+use function array_key_exists;
+use function is_array;
+use function is_object;
+use function property_exists;
 
 class Notification extends Packet
 {
-    /** @var string */
-    protected $method;
+    /** @var non-empty-string */
+    protected string $method;
 
-    /** @var \stdClass|array */
+    /** @var stdClass|array<string, mixed>|null */
     protected $params;
 
-    public function __construct($method, $params)
+    /**
+     * @param non-empty-string $method
+     * @param stdClass|array|null $params
+     */
+    public function __construct(string $method, $params)
     {
         $this->setMethod($method);
         $this->setParams($params);
     }
 
     /**
-     * @return string
+     * @return non-empty-string
      */
-    public function getMethod()
+    public function getMethod(): string
     {
         return $this->method;
     }
 
-    /**
-     * @param string $method
-     */
-    public function setMethod($method)
+    public function setMethod(string $method)
     {
         $this->method = $method;
     }
 
     /**
-     * @return object|array
+     * @return stdClass|array|null
      */
     public function getParams()
     {
@@ -41,35 +49,30 @@ class Notification extends Packet
     }
 
     /**
-     * @param object|array $params
+     * @param object|array|null $params
      */
-    public function setParams($params)
+    public function setParams($params): void
     {
         $this->params = $params;
     }
 
     /**
-     * @param string $name
      * @param mixed $default
      * @return mixed|null
      */
-    public function getParam($name, $default = null)
+    public function getParam(string $name, $default = null)
     {
         $p = & $this->params;
-        if (\is_object($p) && \property_exists($p, $name)) {
+        if (is_object($p) && property_exists($p, $name)) {
             return $p->$name;
-        } elseif (\is_array($p) && \array_key_exists($name, $p)) {
+        } elseif (is_array($p) && array_key_exists($name, $p)) {
             return $p[$name];
         }
 
         return $default;
     }
 
-    /**
-     * @return object
-     */
-    #[\ReturnTypeWillChange]
-    public function jsonSerialize()
+    public function jsonSerialize(): stdClass
     {
         $plain = [
             'jsonrpc' => '2.0',
@@ -82,17 +85,5 @@ class Notification extends Packet
         }
 
         return (object) $plain;
-    }
-
-    /**
-     * @param $method
-     * @param $params
-     * @return static
-     */
-    public static function create($method, $params)
-    {
-        $packet = new Notification($method, $params);
-
-        return $packet;
     }
 }

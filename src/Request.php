@@ -1,8 +1,9 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
 
-use gipfl\Protocol\Exception\ProtocolError;
+use nonini\Protocol\Exception\ProtocolError;
+use stdClass;
 
 class Request extends Notification
 {
@@ -10,12 +11,11 @@ class Request extends Notification
     protected $id;
 
     /**
-     * Request constructor.
-     * @param string $method
+
      * @param mixed $id
-     * @param null $params
+     * @param stdClass|array|null $params
      */
-    public function __construct($method, $id = null, $params = null)
+    public function __construct(string $method, $id = null, $params = null)
     {
         parent::__construct($method, $params);
 
@@ -23,11 +23,9 @@ class Request extends Notification
     }
 
     /**
-     * @return object
      * @throws ProtocolError
      */
-    #[\ReturnTypeWillChange]
-    public function jsonSerialize()
+    public function jsonSerialize(): stdClass
     {
         if ($this->id === null) {
             throw new ProtocolError(

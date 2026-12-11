@@ -1,10 +1,11 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc\Handler;
+namespace nonini\Protocol\JsonRpc\Handler;
 
-use gipfl\Protocol\JsonRpc\Error;
-use gipfl\Protocol\JsonRpc\Notification;
-use gipfl\Protocol\JsonRpc\Request;
+use nonini\Protocol\JsonRpc\Error;
+use nonini\Protocol\JsonRpc\JsonRpcConnection;
+use nonini\Protocol\JsonRpc\Notification;
+use nonini\Protocol\JsonRpc\Request;
 use React\Promise\PromiseInterface;
 
 interface JsonRpcHandler
@@ -13,11 +14,11 @@ interface JsonRpcHandler
      * @param Request $request
      * @return Error|PromiseInterface|mixed
      */
-    public function processRequest(Request $request);
+    public function processRequest(Request $request, JsonRpcConnection $connection);
 
     /**
      * @param Notification $notification
      * @return void
      */
-    public function processNotification(Notification $notification);
+    public function processNotification(Notification $notification, JsonRpcConnection $connection);
 }

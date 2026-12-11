@@ -1,33 +1,32 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
 
-use gipfl\Json\JsonException;
-use gipfl\Json\JsonSerialization;
-use gipfl\Json\JsonString;
-use gipfl\Protocol\Exception\ProtocolError;
+use JsonException;
+use nonini\Json\JsonSerialization;
+use nonini\Json\JsonString;
+use nonini\Protocol\Exception\ProtocolError;
+use stdClass;
 
 use function property_exists;
 
 abstract class Packet implements JsonSerialization
 {
-    /** @var \stdClass|null */
+    /** @var stdClass|null */
     protected $extraProperties;
 
     /**
-     * @return string
-     * @throws \gipfl\Json\JsonEncodeException
+     * @throws JsonException
      */
-    public function toString()
+    public function toString(): string
     {
         return JsonString::encode($this->jsonSerialize());
     }
 
     /**
-     * @return string
-     * @throws \gipfl\Json\JsonEncodeException
+     * @throws JsonException
      */
-    public function toPrettyString()
+    public function toPrettyString(): string
     {
         return JsonString::encode($this->jsonSerialize(), JSON_PRETTY_PRINT);
     }
@@ -35,25 +34,20 @@ abstract class Packet implements JsonSerialization
     /**
      * @return bool
      */
-    public function hasExtraProperties()
+    public function hasExtraProperties(): bool
     {
         return $this->extraProperties !== null;
     }
 
-    /**
-     * @return \stdClass|null
-     */
-    public function getExtraProperties()
+    public function getExtraProperties(): ?stdClass
     {
         return $this->extraProperties;
     }
 
     /**
-     * @param \stdClass|null $extraProperties
-     * @return $this
      * @throws ProtocolError
      */
-    public function setExtraProperties($extraProperties)
+    public function setExtraProperties(?stdClass $extraProperties): self
     {
         foreach (['id', 'error', 'result', 'jsonrpc', 'method', 'params'] as $key) {
             if (property_exists($extraProperties, $key)) {
@@ -66,11 +60,10 @@ abstract class Packet implements JsonSerialization
     }
 
     /**
-     * @param string $name
      * @param mixed|null $default
      * @return mixed|null
      */
-    public function getExtraProperty($name, $default = null)
+    public function getExtraProperty(string $name, $default = null)
     {
         if (isset($this->extraProperties->$name)) {
             return $this->extraProperties->$name;
@@ -81,11 +74,9 @@ abstract class Packet implements JsonSerialization
 
 
     /**
-     * @param string $name
      * @param mixed $value
-     * @return $this
      */
-    public function setExtraProperty($name, $value)
+    public function setExtraProperty(string $name, $value): self
     {
         if ($this->extraProperties === null) {
             $this->extraProperties = (object) [$name => $value];
@@ -97,11 +88,10 @@ abstract class Packet implements JsonSerialization
     }
 
     /**
-     * @param $string
      * @return Notification|Request|Response
      * @throws ProtocolError
      */
-    public static function decode($string)
+    public static function decode(string $string): Packet
     {
         try {
             return self::fromSerialization(JsonString::decode($string));
@@ -123,7 +113,7 @@ abstract class Packet implements JsonSerialization
         return $string;
     }
 
-    protected static function safeString($string)
+    protected static function safeString(?string $string): ?string
     {
         if ($string !== null && function_exists('iconv')) {
             return iconv('UTF-8', 'UTF-8//IGNORE', $string);
@@ -132,9 +122,9 @@ abstract class Packet implements JsonSerialization
         return $string;
     }
 
-    public static function fromSerialization($any)
+    public static function fromSerialization($any): Packet
     {
-        $version = static::stripRequiredProperty($any, 'jsonrpc');
+        $version = PropertyHelper::stripRequiredProperty($any, 'jsonrpc');
         if ($version !== '2.0') {
             throw new ProtocolError(
                 "Only JSON-RPC 2.0 is supported, got $version",
@@ -146,11 +136,11 @@ abstract class Packet implements JsonSerialization
         // in error responsed in case it wasn't possible to determine a
         // request id
         $hasId = property_exists($any, 'id');
-        $id = static::stripOptionalProperty($any, 'id');
-        $error = static::stripOptionalProperty($any, 'error');
+        $id = PropertyHelper::stripOptionalProperty($any, 'id');
+        $error = PropertyHelper::stripOptionalProperty($any, 'error');
         if (property_exists($any, 'method')) {
-            $method = static::stripRequiredProperty($any, 'method');
-            $params = static::stripRequiredProperty($any, 'params');
+            $method = PropertyHelper::stripRequiredProperty($any, 'method');
+            $params = PropertyHelper::stripRequiredProperty($any, 'params');
 
             if ($id === null) {
                 $packet = new Notification($method, $params);
@@ -166,12 +156,12 @@ abstract class Packet implements JsonSerialization
             $packet = new Response($id);
             if ($error) {
                 $packet->setError(new Error(
-                    static::stripOptionalProperty($error, 'code'),
-                    static::stripOptionalProperty($error, 'message'),
-                    static::stripOptionalProperty($error, 'data')
+                    PropertyHelper::stripOptionalProperty($error, 'code'),
+                    PropertyHelper::stripOptionalProperty($error, 'message'),
+                    PropertyHelper::stripOptionalProperty($error, 'data')
                 ));
             } else {
-                $result = static::stripRequiredProperty($any, 'result');
+                $result = PropertyHelper::stripRequiredProperty($any, 'result');
                 $packet->setResult($result);
             }
         }
@@ -180,67 +170,5 @@ abstract class Packet implements JsonSerialization
         }
 
         return $packet;
-    }
-
-    /**
-     * @param object $object
-     * @param string $property
-     * @throws ProtocolError
-     */
-    protected static function assertPropertyExists($object, $property)
-    {
-        if (! property_exists($object, $property)) {
-            throw new ProtocolError(
-                "Expected valid JSON-RPC, got no '$property' property",
-                Error::INVALID_REQUEST
-            );
-        }
-    }
-
-    /**
-     * @param \stdClass $object
-     * @param string $property
-     * @return mixed|null
-     */
-    protected static function stripOptionalProperty($object, $property)
-    {
-        if (property_exists($object, $property)) {
-            $value = $object->$property;
-            unset($object->$property);
-
-            return $value;
-        }
-
-        return null;
-    }
-
-    /**
-     * @param \stdClass $object
-     * @param string $property
-     * @return mixed
-     * @throws ProtocolError
-     */
-    protected static function stripRequiredProperty($object, $property)
-    {
-        if (! property_exists($object, $property)) {
-            throw new ProtocolError(
-                "Expected valid JSON-RPC, got no '$property' property",
-                Error::INVALID_REQUEST
-            );
-        }
-
-        $value = $object->$property;
-        unset($object->$property);
-
-        return $value;
-    }
-
-    /**
-     * @deprecated please use jsonSerialize()
-     * @return string
-     */
-    public function toPlainObject()
-    {
-        return $this->jsonSerialize();
     }
 }

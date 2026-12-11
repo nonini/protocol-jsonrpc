@@ -1,21 +1,24 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
 
 use Evenement\EventEmitterTrait;
 use Exception;
-use gipfl\Json\JsonEncodeException;
-use gipfl\Protocol\JsonRpc\Handler\JsonRpcHandler;
+use JsonException;
 use InvalidArgumentException;
+use nonini\Protocol\JsonRpc\Handler\JsonRpcHandler;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerAwareTrait;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use React\EventLoop\Loop;
 use React\Promise\Deferred;
 use React\Promise\Promise;
+use React\Promise\PromiseInterface;
 use React\Stream\DuplexStreamInterface;
 use React\Stream\Util;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 use function mt_rand;
@@ -25,18 +28,13 @@ use function React\Promise\resolve;
 class JsonRpcConnection implements LoggerAwareInterface
 {
     use EventEmitterTrait;
-    use LoggerAwareTrait;
 
-    /** @var DuplexStreamInterface */
-    protected $connection;
-
-    /** @var ?JsonRpcHandler */
-    protected $handler;
-
+    protected ?DuplexStreamInterface $connection = null;
+    protected ?JsonRpcHandler $handler;
+    protected LoggerInterface $logger;
     /** @var Deferred[] */
-    protected $pending = [];
-
-    protected $unknownErrorCount = 0;
+    protected array $pending = [];
+    protected int $unknownErrorCount = 0;
 
     public function __construct(DuplexStreamInterface $connection, ?JsonRpcHandler $handler = null)
     {
@@ -68,16 +66,21 @@ class JsonRpcConnection implements LoggerAwareInterface
         Util::forwardEvents($connection, $this, ['end', 'error', 'close', 'drain']);
     }
 
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
+    }
+
     /**
      * @param Packet $packet
      */
-    protected function handlePacket(Packet $packet)
+    protected function handlePacket(Packet $packet): void
     {
         if ($packet instanceof Response) {
             $this->handleResponse($packet);
         } elseif ($packet instanceof Request) {
             if ($this->handler) {
-                $result = $this->handler->processRequest($packet);
+                $result = $this->handler->processRequest($packet, $this);
             } else {
                 $result = new Error(Error::METHOD_NOT_FOUND);
                 $result->setMessage($result->getMessage() . ': ' . $packet->getMethod());
@@ -85,7 +88,7 @@ class JsonRpcConnection implements LoggerAwareInterface
             $this->sendResultForRequest($packet, $result);
         } elseif ($packet instanceof Notification) {
             if ($this->handler) {
-                $this->handler->processNotification($packet);
+                $this->handler->processNotification($packet, $this);
             }
         } else {
             // Will not happen as long as there is no bug in Packet
@@ -93,7 +96,7 @@ class JsonRpcConnection implements LoggerAwareInterface
         }
     }
 
-    protected function handleResponse(Response $response)
+    protected function handleResponse(Response $response): void
     {
         $id = $response->getId();
         if (isset($this->pending[$id])) {
@@ -105,7 +108,7 @@ class JsonRpcConnection implements LoggerAwareInterface
         }
     }
 
-    protected function handleUnmatchedResponse(Response $response)
+    protected function handleUnmatchedResponse(Response $response): void
     {
         $this->logger->error('Unmatched Response: ' . $response->toString());
     }
@@ -144,11 +147,7 @@ class JsonRpcConnection implements LoggerAwareInterface
         }
     }
 
-    /**
-     * @param Request $request
-     * @return \React\Promise\PromiseInterface
-     */
-    public function sendRequest(Request $request)
+    public function sendRequest(Request $request): PromiseInterface
     {
         $id = $request->getId();
         if ($id === null) {
@@ -165,7 +164,7 @@ class JsonRpcConnection implements LoggerAwareInterface
         }
         try {
             $this->connection->write($request->toString());
-        } catch (JsonEncodeException $e) {
+        } catch (JsonException $e) {
             return reject($e);
         } catch (Throwable $e) {
             return reject(new RuntimeException($e->getMessage()));
@@ -177,19 +176,22 @@ class JsonRpcConnection implements LoggerAwareInterface
 
         return $deferred->promise()->then(function (Response $response) {
             if ($response->isError()) {
-                return reject(new RuntimeException($response->getError()->getMessage()));
+                return reject(new JsonRpcRequestException($response->getError()));
             }
 
             return resolve($response->getResult());
         });
     }
 
-    public function request($method, $params = null)
+    /**
+     * @param stdClass|array|null $params
+     */
+    public function request(string $method, $params = null): PromiseInterface
     {
         return $this->sendRequest(new Request($method, $this->getNextRequestId(), $params));
     }
 
-    protected function getNextRequestId()
+    protected function getNextRequestId(): int
     {
         for ($i = 0; $i < 100; $i++) {
             $id = mt_rand(1, 1000000000);
@@ -201,43 +203,32 @@ class JsonRpcConnection implements LoggerAwareInterface
         throw new RuntimeException('Unable to generate a free random request ID, gave up after 100 attempts');
     }
 
-    /**
-     * @param Notification $packet
-     */
-    public function sendNotification(Notification $packet)
+    public function sendNotification(Notification $packet): void
     {
         $this->connection->write($packet->toString());
     }
 
     /**
-     * @param string $method
-     * @param null $params
+     * @param stdClass|array|null $params
      */
-    public function notification($method, $params = null)
+    public function notification(string $method, $params = null): void
     {
         $notification = new Notification($method, $params);
         $this->sendNotification($notification);
     }
 
-    /**
-     * @param PacketHandler $handler
-     * @return $this
-     */
-    public function setHandler(?JsonRpcHandler $handler = null)
+    public function setHandler(?JsonRpcHandler $handler = null): self
     {
         $this->handler = $handler;
         return $this;
     }
 
-    /**
-     * @return ?JsonRpcHandler
-     */
-    public function getHandler()
+    public function getHandler(): ?JsonRpcHandler
     {
         return $this->handler;
     }
 
-    protected function rejectAllPendingRequests($message)
+    protected function rejectAllPendingRequests(string $message): void
     {
         foreach ($this->pending as $pending) {
             $pending->reject(new Exception($message));
@@ -245,7 +236,7 @@ class JsonRpcConnection implements LoggerAwareInterface
         $this->pending = [];
     }
 
-    public function close()
+    public function close(): void
     {
         if ($this->connection) {
             $this->connection->close();

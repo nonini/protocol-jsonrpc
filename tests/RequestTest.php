@@ -1,18 +1,17 @@
 <?php
 
-namespace gipfl\Tests\Prototol\JsonRpc;
+namespace nonini\Tests\Protocol\JsonRpc;
 
-use gipfl\Protocol\JsonRpc\Request;
-use gipfl\Protocol\JsonRpc\TestCase;
+use nonini\Protocol\JsonRpc\Request;
 
 class RequestTest extends TestCase
 {
-    protected $examples = [
+    protected array $examples = [
         '{"jsonrpc":"2.0","method":"subtract","params":[42,23],"id":1}',
         '{"jsonrpc":"2.0","method":"subtract","params":{"subtrahend":23,"minuend":42},"id":3}',
     ];
 
-    public function testParsesSimpleRequestsWithPositionalParams()
+    public function testParsesSimpleRequestsWithPositionalParams(): void
     {
         $packet = $this->parseExample(0);
         $this->assertInstanceOf(Request::class, $packet);
@@ -21,7 +20,7 @@ class RequestTest extends TestCase
         $this->assertEquals(1, $packet->getId());
     }
 
-    public function testParsesSimpleRequestsWithNamedParams()
+    public function testParsesSimpleRequestsWithNamedParams(): void
     {
         $packet = $this->parseExample(1);
         $this->assertInstanceOf(Request::class, $packet);
@@ -33,7 +32,7 @@ class RequestTest extends TestCase
         $this->assertEquals(3, $packet->getId());
     }
 
-    public function testRendersRequestWithPositionalParams()
+    public function testRendersRequestWithPositionalParams(): void
     {
         $this->assertEquals(
             $this->examples[0],
@@ -41,7 +40,7 @@ class RequestTest extends TestCase
         );
     }
 
-    public function testRendersRequestWithNamedParams()
+    public function testRendersRequestWithNamedParams(): void
     {
         $this->assertEquals(
             $this->examples[1],

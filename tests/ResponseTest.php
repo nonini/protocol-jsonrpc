@@ -1,17 +1,16 @@
 <?php
 
-namespace gipfl\Tests\Prototol\JsonRpc;
+namespace nonini\Tests\Protocol\JsonRpc;
 
-use gipfl\Protocol\JsonRpc\Response;
-use gipfl\Protocol\JsonRpc\TestCase;
+use nonini\Protocol\JsonRpc\Response;
 
 class ResponseTest extends TestCase
 {
-    protected $examples = [
+    protected array $examples = [
         '{"jsonrpc":"2.0","id":1,"result":19}',
     ];
 
-    public function testParsesSimpleResponseWithPositionalParams()
+    public function testParsesSimpleResponseWithPositionalParams(): void
     {
         $packet = $this->parseExample(0);
         $this->assertInstanceOf(Response::class, $packet);
@@ -19,7 +18,7 @@ class ResponseTest extends TestCase
         $this->assertEquals(1, $packet->getId());
     }
 
-    public function testRendersResponseWithNamedParams()
+    public function testRendersResponseWithNamedParams(): void
     {
         $this->assertEquals(
             $this->examples[0],

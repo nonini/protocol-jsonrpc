@@ -1,41 +1,44 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc\Handler;
+namespace nonini\Protocol\JsonRpc\Handler;
 
 use Exception;
-use gipfl\Json\JsonSerialization;
-use gipfl\OpenRpc\Reflection\MetaDataClass;
-use gipfl\OpenRpc\Reflection\MetaDataMethod;
-use gipfl\Protocol\JsonRpc\Error;
-use gipfl\Protocol\JsonRpc\Notification;
-use gipfl\Protocol\JsonRpc\Request;
+use InvalidArgumentException;
+use nonini\Json\JsonSerialization;
+use nonini\OpenRpc\Reflection\MetaDataClass;
+use nonini\OpenRpc\Reflection\MetaDataMethod;
+use nonini\Protocol\JsonRpc\Error;
+use nonini\Protocol\JsonRpc\JsonRpcConnection;
+use nonini\Protocol\JsonRpc\JsonRpcRequestException;
+use nonini\Protocol\JsonRpc\Notification;
+use nonini\Protocol\JsonRpc\Request;
+use React\Promise\PromiseInterface;
 use RuntimeException;
+use stdClass;
+use Throwable;
 use TypeError;
 
-use function call_user_func_array;
-use function method_exists;
-use function preg_split;
+use function React\Promise\reject;
+use function React\Promise\resolve;
 use function sprintf;
 use function strpos;
 
 class NamespacedPacketHandler implements JsonRpcHandler
 {
-    protected $nsSeparator = '.';
-
-    protected $nsRegex = '/\./';
-
-    protected $handlers = [];
+    protected string $nsSeparator = '.';
+    /** @var array<string, object> */
+    protected array $handlers = [];
 
     /**
      * @var MetaDataMethod[]
      */
-    protected $knownMethods = [];
+    protected array $knownMethods = [];
 
-    public function processNotification(Notification $notification)
+    public function processNotification(Notification $notification, JsonRpcConnection $connection): void
     {
-        list($namespace, $method) = $this->splitMethod($notification->getMethod());
+        [$namespace, $method] = $this->splitMethod($notification->getMethod());
         try {
-            $this->call($namespace, $method, $notification);
+            $this->call($namespace, $method, $notification, $connection);
         } catch (Exception $exception) {
             // Well... we might want to log this
         } catch (TypeError $exception) {
@@ -43,24 +46,41 @@ class NamespacedPacketHandler implements JsonRpcHandler
         }
     }
 
-    public function processRequest(Request $request)
+    /**
+     * @return PromiseInterface<mixed>
+     */
+    public function processRequest(Request $request, JsonRpcConnection $connection): PromiseInterface
     {
-        list($namespace, $method) = $this->splitMethod($request->getMethod());
+        [$namespace, $method] = $this->splitMethod($request->getMethod());
+        if ($namespace === null) {
+            // We have no default ns right now:
+            return $this->notFoundPromise($request, 'no handler for ');
+        }
 
         try {
-            return $this->call($namespace, $method, $request);
-        } catch (Exception $exception) {
-            return Error::forException($exception);
-        } catch (TypeError $error) {
-            return Error::forTypeError($error);
+            $result = $this->call($namespace, $method, $request, $connection);
+
+            if ($result instanceof PromiseInterface) {
+                return $result;
+            }
+
+            return resolve($result);
+        } catch (Throwable $e) {
+            return reject($e);
         }
     }
 
+    /**
+     * @return string[]
+     */
     public function listRegisteredNamespaces(): array
     {
         return array_keys($this->handlers);
     }
 
+    /**
+     * @return array<string, class-string>
+     */
     public function getRegisteredNamespaceClasses(): array
     {
         $result = [];
@@ -92,66 +112,69 @@ class NamespacedPacketHandler implements JsonRpcHandler
         }
     }
 
-    /**
-     * @param string $namespace
-     */
-    public function removeNamespace($namespace)
+    public function removeNamespace(string $namespace): void
     {
         unset($this->handlers[$namespace]);
     }
 
-    public function setNamespaceSeparator($separator)
+    public function setNamespaceSeparator(string $separator): self
     {
         $this->nsSeparator = $separator;
-        $this->nsRegex = '/' . preg_quote($separator, '/') . '/';
 
         return $this;
     }
 
-    protected function call($namespace, $method, Notification $notification)
-    {
+    /**
+     * @return PromiseInterface<mixed>|null
+     */
+    protected function call(
+        string $namespace,
+        string $method,
+        Notification $notification,
+        JsonRpcConnection $connection
+    ): ?PromiseInterface {
         if (! isset($this->handlers[$namespace])) {
-            return $this->notFound($notification, ', no handler for ' . $namespace);
+            return $this->notFoundPromise($notification, ', no handler for ' . $namespace);
         }
 
         $handler = $this->handlers[$namespace];
         if ($handler instanceof JsonRpcHandler) {
             if ($notification instanceof Request) {
-                return $handler->processRequest($notification);
+                return $handler->processRequest($notification, $connection);
             } else {
-                $handler->processNotification($notification);
+                $handler->processNotification($notification, $connection);
             }
         }
 
-        $params = $notification->getParams();
-        if (! is_array($params)) {
+        $params = $notification->getParams() ?? [];
+        if ($params instanceof stdClass) {
             try {
-                $params = $this->prepareParams($notification->getMethod(), $params);
+                $params = $this->prepareParams($notification->getMethod(), $params, $connection);
             } catch (Exception $e) {
-                return Error::forException($e);
+                return reject($e);
             }
         }
         if ($notification instanceof Request) {
             $rpcMethod = $method . 'Request';
             if (is_callable([$handler, $rpcMethod])) {
-                return call_user_func_array([$handler, $rpcMethod], $params);
+                return $handler->$rpcMethod(...$params);
             }
 
-            return $this->notFound($notification, ', no ' . $rpcMethod);
+            return $this->notFoundPromise($notification, ', no ' . $rpcMethod);
         } else {
             $rpcMethod = $method . 'Notification';
             if (is_callable([$handler, $rpcMethod])) {
-                call_user_func_array([$handler, $rpcMethod], $params);
+                $handler->$rpcMethod(...$params);
             }
 
             return null;
         }
     }
 
-    protected function prepareParams($method, $params)
+    protected function prepareParams(string $method, stdClass $params, JsonRpcConnection $connection): array
     {
         if (! isset($this->knownMethods[$method])) {
-            throw new Exception('Cannot map params for unknown method');
+            throw new RuntimeException('Cannot map params for unknown method');
         }
 
         $meta = $this->knownMethods[$method];
@@ -195,32 +218,48 @@ class NamespacedPacketHandler implements JsonRpcHandler
                                 }
                             }
                         }
-                        throw new Exception(sprintf(
+                        throw new InvalidArgumentException(sprintf(
                             'Unsupported parameter type for %s: %s',
                             $method,
                             $parameter->getType()
                         ));
                 }
             } else {
-                // TODO: isRequired? Set null
                 $type = $parameter->getType();
-                throw new Exception("Missing parameter for $method: $name ($type)");
+                if (class_exists($type) && ltrim($type, '\\') === JsonRpcConnection::class) {
+                    $result[] = $connection;
+                } else {
+                    // TODO: isRequired? Set null
+                    throw new InvalidArgumentException("Missing parameter for $method: $name ($type)");
+                }
             }
         }
 
         return $result;
     }
 
-    protected function splitMethod($method)
+    /**
+     * @param non-empty-string $method
+     * @return array{0: ?string, 1: string}
+     */
+    protected function splitMethod(string $method): array
     {
         if (strpos($method, $this->nsSeparator) === false) {
             return [null, $method];
         }
 
-        return preg_split($this->nsRegex, $method, 2);
+        return explode($this->nsSeparator, $method, 2);
     }
 
-    protected function notFound(Notification $notification, $suffix = '')
+    /**
+     * @return PromiseInterface<Error>
+     */
+    protected function notFoundPromise(Notification $notification, string $suffix = ''): PromiseInterface
+    {
+        return reject(new JsonRpcRequestException($this->notFound($notification, $suffix)));
+    }
+
+    protected function notFound(Notification $notification, string $suffix = ''): Error
     {
         $error = new Error(Error::METHOD_NOT_FOUND);
         $error->setMessage(sprintf(

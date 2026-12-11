@@ -1,6 +1,8 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc;
+namespace nonini\Protocol\JsonRpc;
+
+use stdClass;
 
 class Response extends Packet
 {
@@ -30,11 +32,7 @@ class Response extends Packet
         return new Response($request->getId());
     }
 
-    /**
-     * @return object
-     */
-    #[\ReturnTypeWillChange]
-    public function jsonSerialize()
+    public function jsonSerialize(): stdClass
     {
         $plain = [
             'jsonrpc' => '2.0',

@@ -1,27 +1,27 @@
 <?php
 
-namespace gipfl\Protocol\JsonRpc\Handler;
+namespace nonini\Protocol\JsonRpc\Handler;
 
-use gipfl\Protocol\JsonRpc\Error;
-use gipfl\Protocol\JsonRpc\Notification;
-use gipfl\Protocol\JsonRpc\Request;
+use nonini\Protocol\JsonRpc\Error;
+use nonini\Protocol\JsonRpc\JsonRpcConnection;
+use nonini\Protocol\JsonRpc\Notification;
+use nonini\Protocol\JsonRpc\Request;
 
 class FailingPacketHandler implements JsonRpcHandler
 {
-    /** @var Error */
-    protected $error;
+    protected Error $error;
 
     public function __construct(Error $error)
     {
         $this->error = $error;
     }
 
-    public function processNotification(Notification $notification)
+    public function processNotification(Notification $notification, JsonRpcConnection $connection): void
     {
         // We silently ignore them
     }
 
-    public function processRequest(Request $request)
+    public function processRequest(Request $request, JsonRpcConnection $connection): Error
     {
         return $this->error;
     }

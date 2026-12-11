@@ -1,18 +1,17 @@
 <?php
 
-namespace gipfl\Tests\Prototol\JsonRpc;
+namespace nonini\Tests\Protocol\JsonRpc;
 
-use gipfl\Protocol\JsonRpc\Response;
-use gipfl\Protocol\JsonRpc\TestCase;
+use nonini\Protocol\JsonRpc\Response;
 
 class ErrorTest extends TestCase
 {
-    protected $examples = [
+    protected array $examples = [
         '{"jsonrpc":"2.0","id":1,"error":'
         . '{"code":-32600,"message":"Expected valid JSON-RPC, got no \'result\' property"}}',
     ];
 
-    public function testParsesSimpleResponseWithPositionalParams()
+    public function testParsesSimpleResponseWithPositionalParams(): void
     {
         $packet = $this->parseExample(0);
         $this->assertInstanceOf(Response::class, $packet);
